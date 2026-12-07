@@ -44,6 +44,35 @@ func TestWheelNotchGlides(t *testing.T) {
 	}
 }
 
+// The display can hold a frame while another notch comes in. The frame
+// must advance the new glide even if it was requested before the notch.
+func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
+	s := NewScrollState()
+	tt := wheelView(s)
+	p := Point{100, 100}
+	wheelNotch(tt, p, 100)
+	tt.Advance(wheelDuration / 3)
+	before := s.Y()
+	if before <= 0 || before >= 100 {
+		t.Fatalf("first notch is not partway through its glide: %v", before)
+	}
+
+	requested := tt.now
+	notch := requested.Add(10 * time.Millisecond)
+	tt.h.clock = notch
+	wheelNotch(tt, p, 100)
+	tt.h.clock = notch.Add(10 * time.Millisecond)
+	tt.e.frame(requested)
+	if y := s.Y(); y <= before || y >= 200 {
+		t.Fatalf("deferred frame scrolled from %v to %v, want progress toward 200", before, y)
+	}
+
+	tt.frameAt(notch.Add(wheelDuration))
+	if s.Y() != 200 || tt.FrameRequested() {
+		t.Fatalf("after two notches: at %v, frames asked for %v", s.Y(), tt.FrameRequested())
+	}
+}
+
 // A glide lands where its notches go exactly, however many frames it
 // takes: its steps do not add up their rounding.
 func TestWheelLandsExactly(t *testing.T) {

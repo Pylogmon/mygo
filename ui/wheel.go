@@ -89,9 +89,11 @@ func (g *wheelGlide) shifted(x, y float32) {
 	g.lastX, g.lastY = x, y
 }
 
-// glideWheels moves the containers that notches of a wheel scroll to the
-// frame's time.
-func (e *engine) glideWheels(now time.Time) {
+// glideWheels advances each glide on the same clock that starts it.
+// A paced frame can carry a timestamp from before a notch that arrived
+// while it was waiting for the display.
+func (e *engine) glideWheels() {
+	now := e.clock()
 	kept := e.wheels[:0]
 	for _, g := range e.wheels {
 		if !e.alive(g.id, g.gen) {
