@@ -44,9 +44,13 @@ func TestWheelNotchGlides(t *testing.T) {
 	}
 }
 
-// A frame that waits keeps its requested time for a glide on its way.
-// If a new notch comes in while a frame waits, that frame advances the new glide.
+// A frame that waits for the display moves a glide to the time it was
+// asked for, not the clock's. A notch that comes while it waits starts a
+// glide after that time: the glide starts with the frame, so that it
+// never moves back, in that frame or in the next ones, whose times lag
+// the clock.
 func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
+	ms := func(t0 time.Time, n int) time.Time { return t0.Add(time.Duration(n) * time.Millisecond) }
 	p := Point{100, 100}
 	firstFrame := func(delay time.Duration) (*Tester, *ScrollState) {
 		s := NewScrollState()
@@ -61,25 +65,33 @@ func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
 	}
 	_, onTime := firstFrame(0)
 	tt, s := firstFrame(refresh)
-	want, before := onTime.Y(), s.Y()
+	want, prev := onTime.Y(), s.Y()
 	if want <= 0 || want >= 100 {
 		t.Fatalf("glide at the requested time: %v, want partway to 100", want)
 	}
-	if before != want {
-		t.Fatalf("glide at the delayed frame: %v, want %v", before, want)
+	if prev != want {
+		t.Fatalf("glide at the delayed frame: %v, want %v", prev, want)
 	}
 
-	requested := tt.h.clock.Add(refresh)
-	notch := requested.Add(10 * time.Millisecond)
-	tt.h.clock = notch
+	// The next notch comes at 10 ms, while the frame asked for at 5 ms
+	// waits; that frame and those after it run 2 or 3 ms late.
+	t0 := tt.h.clock
+	tt.h.clock = ms(t0, 10)
 	wheelNotch(tt, p, 100)
-	tt.h.clock = notch.Add(10 * time.Millisecond)
-	tt.e.frame(requested)
-	if y := s.Y(); y <= before || y >= 200 {
-		t.Fatalf("deferred frame scrolled from %v to %v, want progress toward 200", before, y)
+	for _, f := range []struct{ asked, clock int }{{5, 12}, {11, 14}, {27, 30}, {43, 45}} {
+		tt.h.clock = ms(t0, f.clock)
+		tt.e.frame(ms(t0, f.asked))
+		y := s.Y()
+		if y < prev || y >= 200 {
+			t.Fatalf("the frame asked for at %d ms scrolled from %v to %v, want on toward 200", f.asked, prev, y)
+		}
+		prev = y
+	}
+	if prev == want {
+		t.Fatalf("the frames after the notch left the offset at %v", prev)
 	}
 
-	tt.frameAt(notch.Add(wheelDuration))
+	tt.frameAt(ms(t0, 43).Add(wheelDuration))
 	if s.Y() != 200 || tt.FrameRequested() {
 		t.Fatalf("after two notches: at %v, frames asked for %v", s.Y(), tt.FrameRequested())
 	}

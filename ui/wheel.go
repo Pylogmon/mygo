@@ -100,8 +100,11 @@ func (e *engine) glideWheels(now time.Time) {
 		f := float32(1)
 		elapsed := now.Sub(g.start)
 		if elapsed < 0 {
-			// A frame can wait for the display while a new notch starts a glide.
-			elapsed = max(0, e.clock().Sub(g.start))
+			// A notch came while this frame waited for the display, so the
+			// frame's time is before the glide's: the glide starts with
+			// it, as an animation starts with the first frame that shows
+			// it, and its frames' times move it only forward.
+			g.start, elapsed = now, 0
 		}
 		if elapsed < wheelDuration {
 			f = float32(elapsed) / float32(wheelDuration)
