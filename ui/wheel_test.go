@@ -44,20 +44,32 @@ func TestWheelNotchGlides(t *testing.T) {
 	}
 }
 
-// The display can hold a frame while another notch comes in. The frame
-// must advance the new glide even if it was requested before the notch.
+// A frame that waits keeps its requested time for a glide on its way.
+// If a new notch comes in while a frame waits, that frame advances the new glide.
 func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
-	s := NewScrollState()
-	tt := wheelView(s)
 	p := Point{100, 100}
-	wheelNotch(tt, p, 100)
-	tt.Advance(wheelDuration / 3)
-	before := s.Y()
-	if before <= 0 || before >= 100 {
-		t.Fatalf("first notch is not partway through its glide: %v", before)
+	firstFrame := func(delay time.Duration) (*Tester, *ScrollState) {
+		s := NewScrollState()
+		tt := wheelView(s)
+		t.Cleanup(tt.Close)
+		wheelNotch(tt, p, 100)
+
+		requested := tt.now.Add(wheelDuration / 3)
+		tt.h.clock = requested.Add(delay)
+		tt.e.frame(requested)
+		return tt, s
+	}
+	_, onTime := firstFrame(0)
+	tt, s := firstFrame(refresh)
+	want, before := onTime.Y(), s.Y()
+	if want <= 0 || want >= 100 {
+		t.Fatalf("glide at the requested time: %v, want partway to 100", want)
+	}
+	if before != want {
+		t.Fatalf("glide at the delayed frame: %v, want %v", before, want)
 	}
 
-	requested := tt.now
+	requested := tt.h.clock.Add(refresh)
 	notch := requested.Add(10 * time.Millisecond)
 	tt.h.clock = notch
 	wheelNotch(tt, p, 100)
@@ -70,29 +82,6 @@ func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
 	tt.frameAt(notch.Add(wheelDuration))
 	if s.Y() != 200 || tt.FrameRequested() {
 		t.Fatalf("after two notches: at %v, frames asked for %v", s.Y(), tt.FrameRequested())
-	}
-}
-
-// A frame that waits without a new notch samples the glide at the time
-// it was requested.
-func TestWheelGlideKeepsRequestedFrameTime(t *testing.T) {
-	glideAt := func(delay time.Duration) float32 {
-		s := NewScrollState()
-		tt := wheelView(s)
-		defer tt.Close()
-		wheelNotch(tt, Point{100, 100}, 100)
-
-		requested := tt.now.Add(wheelDuration / 3)
-		tt.h.clock = requested.Add(delay)
-		tt.e.frame(requested)
-		return s.Y()
-	}
-	want := glideAt(0)
-	if want <= 0 || want >= 100 {
-		t.Fatalf("glide at the requested time: %v, want partway to 100", want)
-	}
-	if got := glideAt(refresh); got != want {
-		t.Fatalf("glide at the delayed frame: %v, want %v", got, want)
 	}
 }
 
