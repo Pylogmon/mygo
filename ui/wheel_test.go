@@ -73,6 +73,29 @@ func TestWheelGlidesWhileFrameWaitsForDisplay(t *testing.T) {
 	}
 }
 
+// A frame that waits without a new notch samples the glide at the time
+// it was requested.
+func TestWheelGlideKeepsRequestedFrameTime(t *testing.T) {
+	glideAt := func(delay time.Duration) float32 {
+		s := NewScrollState()
+		tt := wheelView(s)
+		defer tt.Close()
+		wheelNotch(tt, Point{100, 100}, 100)
+
+		requested := tt.now.Add(wheelDuration / 3)
+		tt.h.clock = requested.Add(delay)
+		tt.e.frame(requested)
+		return s.Y()
+	}
+	want := glideAt(0)
+	if want <= 0 || want >= 100 {
+		t.Fatalf("glide at the requested time: %v, want partway to 100", want)
+	}
+	if got := glideAt(refresh); got != want {
+		t.Fatalf("glide at the delayed frame: %v, want %v", got, want)
+	}
+}
+
 // A glide lands where its notches go exactly, however many frames it
 // takes: its steps do not add up their rounding.
 func TestWheelLandsExactly(t *testing.T) {

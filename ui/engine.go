@@ -942,7 +942,7 @@ func (e *engine) frame(now time.Time) {
 		e.fingersMove = e.touch.tick(now)
 	}
 	if len(e.wheels) > 0 {
-		e.glideWheels()
+		e.glideWheels(now)
 	}
 	if e.moves() {
 		e.frameAhead()
