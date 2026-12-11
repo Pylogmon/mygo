@@ -78,14 +78,7 @@ func (e *engine) updateTextInput() {
 	}
 	state := ed.inputState()
 	e.tellTextInput(e.windowInput(state))
-	if primary := e.primarySelection(); primary != nil {
-		source := Element{c: e.ctx, id: e.focused, gen: e.n(e.focused).gen}
-		if editor, ok := ed.(interface {
-			primarySelectionText(platform.TextInputState) string
-		}); ok {
-			e.publishPrimary(primary, source, editor.primarySelectionText(state))
-		}
-	}
+	e.updatePrimary(ed, state)
 }
 
 // tellTextInput gives the platform the input method's state when it

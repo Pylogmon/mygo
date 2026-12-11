@@ -17,6 +17,42 @@ func (e *engine) primarySelection() primarySelectionSurface {
 	return nil
 }
 
+// primaryKey is the focused editor's selection as the input method sees
+// it, and a TextInputClient's Selection, which change with the selection
+// but not as the editor scrolls.
+type primaryKey struct {
+	id         nodeID
+	text       string
+	start, end int
+	sel        TextInputSelection
+}
+
+// updatePrimary offers the focused editor's selection as PRIMARY, reading
+// its text only when an event or its input state may have changed it.
+func (e *engine) updatePrimary(ed textEditor, state platform.TextInputState) {
+	primary := e.primarySelection()
+	if primary == nil {
+		return
+	}
+	key := primaryKey{id: e.focused, text: state.Text, start: state.Start, end: state.End}
+	if ce, ok := ed.(*clientEditor); ok {
+		// Its input state has no text: the app may select from code.
+		if c := ce.client(); c != nil {
+			key.sel = c.Selection()
+		}
+	}
+	if !e.primaryStale && key == e.primaryKey {
+		return
+	}
+	e.primaryStale, e.primaryKey = false, key
+	if editor, ok := ed.(interface {
+		primarySelectionText(platform.TextInputState) string
+	}); ok {
+		source := Element{c: e.ctx, id: e.focused, gen: e.n(e.focused).gen}
+		e.publishPrimary(primary, source, editor.primarySelectionText(state))
+	}
+}
+
 func (e *engine) publishPrimary(primary primarySelectionSurface, source Element, text string) {
 	if source == e.primarySource && text == e.primaryText || text == "" && source != e.primarySource {
 		return
