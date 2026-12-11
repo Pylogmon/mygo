@@ -211,6 +211,8 @@ type engine struct {
 	theme0                             *Theme
 
 	hovered, pressed, focused nodeID
+	primarySource             Element
+	primaryText               string
 	// spaceHeld is the button with the focus that Space holds down, which
 	// it clicks as it goes up (spaceDown).
 	spaceHeld nodeID
