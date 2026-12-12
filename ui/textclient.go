@@ -119,6 +119,37 @@ func (a *clientEditor) focused() bool {
 	return !e.closed && e.focused == a.id && e.n(a.id).gen == a.gen && e.n(a.id).flags&(flagRemoved|flagDisabled) == 0
 }
 
+func (a *clientEditor) canPastePrimary(at Point) bool {
+	e := a.e
+	if e.closed || e.n(a.id).gen != a.gen || e.n(a.id).flags&(flagRemoved|flagDisabled) != 0 {
+		return false
+	}
+	if o, ok := a.c.(TextInputOptions); ok && o.ReadOnly() {
+		return false
+	}
+	_, ok := a.c.IndexForPoint(at)
+	return ok
+}
+
+func (a *clientEditor) pastePrimary(at Point, text string) {
+	e := a.e
+	if e.closed || e.n(a.id).gen != a.gen || e.n(a.id).flags&(flagRemoved|flagDisabled) != 0 {
+		return
+	}
+	if o, ok := a.c.(TextInputOptions); ok && o.ReadOnly() {
+		return
+	}
+	if _, marked := a.c.MarkedRange(); marked {
+		a.c.UnmarkText()
+	}
+	idx, ok := a.c.IndexForPoint(at)
+	if !ok {
+		return
+	}
+	r := TextInputRange{Start: idx, End: idx}
+	a.c.ReplaceText(&r, text)
+}
+
 // pointerOver asks the client for the cursor where the pointer is, if it
 // tells one (PointerCursor).
 func (a *clientEditor) pointerOver(x, y float32) style.CursorShape {

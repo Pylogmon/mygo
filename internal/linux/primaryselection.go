@@ -9,6 +9,14 @@ var (
 	gdkClipboardGetContent        func(cb ptr) ptr
 )
 
+func bindPrimaryClipboard() {
+	if gdkDisplayGetPrimaryClipboard == nil {
+		mustBind(libGTK, &gdkDisplayGetPrimaryClipboard, "gdk_display_get_primary_clipboard")
+		mustBind(libGTK, &gdkClipboardGetContent, "gdk_clipboard_get_content")
+		bindClipboardSetContent()
+	}
+}
+
 // SetPrimarySelection publishes the surface's selection through GDK on
 // both X11 and Wayland. An empty selection relinquishes only our offer.
 func (s *surface) SetPrimarySelection(text string) {
@@ -16,11 +24,10 @@ func (s *surface) SetPrimarySelection(text string) {
 		s.clearPrimarySelection()
 		return
 	}
-	if gdkDisplayGetPrimaryClipboard == nil {
-		mustBind(libGTK, &gdkDisplayGetPrimaryClipboard, "gdk_display_get_primary_clipboard")
-		mustBind(libGTK, &gdkClipboardGetContent, "gdk_clipboard_get_content")
-		bindClipboardSetContent()
+	if s.area == 0 {
+		return
 	}
+	bindPrimaryClipboard()
 	board := gdkDisplayGetPrimaryClipboard(gtkWidgetGetDisplay(s.area))
 	_, provider := newLazyContent(transfer.TextData(text), nil, nil)
 	if !gdkClipboardSetContent(board, provider) {
@@ -30,7 +37,24 @@ func (s *surface) SetPrimarySelection(text string) {
 	if s.primaryOffer != 0 {
 		gObjectUnref(s.primaryOffer)
 	}
-	s.primaryBoard, s.primaryOffer = board, provider
+	s.primaryBoard, s.primaryOffer, s.primaryText = board, provider, text
+}
+
+// ReadPrimarySelection returns the display's PRIMARY selection text on
+// X11 and Wayland, or "" when none is offered.
+func (s *surface) ReadPrimarySelection() string {
+	if s.area == 0 {
+		return ""
+	}
+	bindPrimaryClipboard()
+	if s.primaryOffer != 0 && gdkClipboardGetContent(s.primaryBoard) == s.primaryOffer {
+		return s.primaryText
+	}
+	board := gdkDisplayGetPrimaryClipboard(gtkWidgetGetDisplay(s.area))
+	if board == 0 {
+		return ""
+	}
+	return readBoardText(board)
 }
 
 func (s *surface) clearPrimarySelection() {
@@ -41,5 +65,5 @@ func (s *surface) clearPrimarySelection() {
 		gdkClipboardSetContent(s.primaryBoard, 0)
 	}
 	gObjectUnref(s.primaryOffer)
-	s.primaryBoard, s.primaryOffer = 0, 0
+	s.primaryBoard, s.primaryOffer, s.primaryText = 0, 0, ""
 }

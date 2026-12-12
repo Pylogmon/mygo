@@ -115,10 +115,16 @@ func (clipboard) WatchChanges(changed func()) (func(), error) {
 	return func() { clipboardChanged = nil }, nil
 }
 
-func (clipboard) ReadText() string {
-	b := readClipboardSync(string(mimeTypes([]transfer.Format{transfer.Text})[0]))
+func (clipboard) ReadText() string { return readBoardText(clip()) }
+
+func readBoardText(board ptr) string {
+	if gdkClipboardGetFormats == nil {
+		loadContent()
+		mustBind(libGTK, &gdkClipboardGetFormats, "gdk_clipboard_get_formats")
+	}
+	b := readBoardSync(board, string(mimeTypes([]transfer.Format{transfer.Text})[0]))
 	if b == nil {
-		b = readClipboardSync("text/plain")
+		b = readBoardSync(board, "text/plain")
 	}
 	return string(b)
 }
@@ -173,8 +179,10 @@ func (clipboard) AvailableFormats() []string {
 
 // readClipboardSync reads the clipboard's data of a MIME type, nil for
 // none.
-func readClipboardSync(mime string) []byte {
-	board := clip()
+func readClipboardSync(mime string) []byte { return readBoardSync(clip(), mime) }
+
+// readBoardSync reads board's data of a MIME type, nil for none.
+func readBoardSync(board ptr, mime string) []byte {
 	if !slices.Contains(contentFormats(gdkClipboardGetFormats(board)), mime) {
 		return nil
 	}

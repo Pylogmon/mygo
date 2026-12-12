@@ -68,7 +68,9 @@ recognized by the engine:
   etc.) while focused; returns whether the command is enabled, and runs
   it when `run` is true.
 - `PrimarySelectionText() string`: the text Linux's PRIMARY selection
-  offers, which a middle click pastes in other apps. Without it, the
+  offers, which a middle click pastes in other apps and in MyGo's
+  editable inputs (including `TextInputClient`, which receives the
+  pasted text through `IndexForPoint` and `ReplaceText`). Without it, the
   focused client's `Selection()` range is offered; implement it to offer
   every selection of a multi-caret editor, or to return `""` for text
   that must not leave the app, as a password. The engine reads it after
