@@ -222,7 +222,10 @@ type primaryPasteClient struct {
 	hitIndex int
 	marked   bool
 	unmarked int
+	cursor   style.CursorShape
 }
+
+func (c *primaryPasteClient) PointerCursor(x, y float32) style.CursorShape { return c.cursor }
 
 func (c *primaryPasteClient) TextForRange(r TextInputRange) (string, TextInputRange) {
 	return c.text, TextInputRange{Start: 0, End: UTF16Len(c.text)}
@@ -275,10 +278,26 @@ func TestPrimarySelectionMiddleClickPasteTextInputClient(t *testing.T) {
 		t.Fatalf("pasted when IndexForPoint returned false: %q", c.text)
 	}
 
-	// ReadOnly skips paste.
-	c.hitOK, c.readOnly = true, true
+	// Where the client shows no text cursor (a gutter, a scroll bar, a
+	// link) a middle click pastes nothing.
+	c.hitOK = true
+	for _, shape := range []style.CursorShape{style.CursorDefault, style.CursorPointer} {
+		c.cursor = shape
+		middleClickAt(tt, Point{X: b.X + 20, Y: b.Y + 20})
+		if c.text != "aXYb" {
+			t.Fatalf("pasted under cursor %v: %q", shape, c.text)
+		}
+	}
+	c.cursor = style.CursorText
 	middleClickAt(tt, Point{X: b.X + 20, Y: b.Y + 20})
-	if c.text != "aXYb" {
+	if c.text != "aXYXYb" {
+		t.Fatalf("under the I-beam: %q, want %q", c.text, "aXYXYb")
+	}
+
+	// ReadOnly skips paste.
+	c.readOnly = true
+	middleClickAt(tt, Point{X: b.X + 20, Y: b.Y + 20})
+	if c.text != "aXYXYb" {
 		t.Fatalf("pasted into read-only TextInputClient: %q", c.text)
 	}
 }

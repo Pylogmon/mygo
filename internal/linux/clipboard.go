@@ -117,11 +117,9 @@ func (clipboard) WatchChanges(changed func()) (func(), error) {
 
 func (clipboard) ReadText() string { return readBoardText(clip()) }
 
+// readBoardText reads board's text, "" for none. The clipboard's
+// functions must be bound (clip).
 func readBoardText(board ptr) string {
-	if gdkClipboardGetFormats == nil {
-		loadContent()
-		mustBind(libGTK, &gdkClipboardGetFormats, "gdk_clipboard_get_formats")
-	}
 	b := readBoardSync(board, string(mimeTypes([]transfer.Format{transfer.Text})[0]))
 	if b == nil {
 		b = readBoardSync(board, "text/plain")

@@ -926,9 +926,6 @@ func (ed *editor) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRang
 
 func (ed *editor) IndexForPoint(p ui.Point) (int, bool) {
 	ed.sync()
-	if ed.regionAt(p.X, p.Y) != regionText {
-		return 0, false
-	}
 	cx, cy := ed.toContent(p.X, p.Y)
 	off := ed.offsetAt(cx, cy)
 	return ed.view.text.UTF16(off), true

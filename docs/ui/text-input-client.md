@@ -70,7 +70,9 @@ recognized by the engine:
 - `PrimarySelectionText() string`: the text Linux's PRIMARY selection
   offers, which a middle click pastes in other apps and in MyGo's
   editable inputs (including `TextInputClient`, which receives the
-  pasted text through `IndexForPoint` and `ReplaceText`). Without it, the
+  pasted text through `IndexForPoint` and `ReplaceText`, where its
+  `PointerCursor`, if it has one, shows the text cursor), unless the
+  desktop turned middle-click paste off. Without it, the
   focused client's `Selection()` range is offered; implement it to offer
   every selection of a multi-caret editor, or to return `""` for text
   that must not leave the app, as a password. The engine reads it after

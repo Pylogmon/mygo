@@ -84,6 +84,7 @@ func (el Element) TextInputClient(client TextInputClient) Element {
 		e := el.c.e
 		e.n(id).flags |= flagTextInput | flagFocusable | flagClickable
 		e.x(id).widget = &clientEditor{e: e, id: id, gen: e.n(id).gen, c: client}
+		middlePaste = (*engine).pastePrimary
 		if _, ok := client.(commander); ok {
 			e.takeCommands()
 		}
@@ -125,6 +126,13 @@ func (a *clientEditor) canPastePrimary(at Point) bool {
 		return false
 	}
 	if o, ok := a.c.(TextInputOptions); ok && o.ReadOnly() {
+		return false
+	}
+	// Only where the client shows the text cursor, if it tells one: not
+	// over a code editor's gutter or scroll bars, a link or a check box.
+	switch a.pointerOver(at.X, at.Y) {
+	case 0, style.CursorText, style.CursorVerticalText:
+	default:
 		return false
 	}
 	_, ok := a.c.IndexForPoint(at)

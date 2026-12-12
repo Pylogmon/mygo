@@ -69,6 +69,10 @@ func (e *engine) publishPrimary(primary primarySelectionSurface, source Element,
 	primary.SetPrimarySelection(text)
 }
 
+// middlePaste is (*engine).pastePrimary once an editable input is made,
+// so that apps without one keep none of it.
+var middlePaste func(e *engine, target, focus nodeID, p Point, keep bool) bool
+
 // pastePrimary handles a middle-button press on an editable input on
 // systems with a PRIMARY selection, focusing it, placing the caret at p
 // and inserting the PRIMARY text. It reads PRIMARY before moving the

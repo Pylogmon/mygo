@@ -2,7 +2,11 @@
 
 package linux
 
-import "github.com/egoist/mygo/transfer"
+import (
+	"unsafe"
+
+	"github.com/egoist/mygo/transfer"
+)
 
 var (
 	gdkDisplayGetPrimaryClipboard func(display ptr) ptr
@@ -41,11 +45,21 @@ func (s *surface) SetPrimarySelection(text string) {
 }
 
 // ReadPrimarySelection returns the display's PRIMARY selection text on
-// X11 and Wayland, or "" when none is offered.
+// X11 and Wayland, for a middle click to paste, or "" when none is
+// offered or the user turned middle-click paste off
+// (gtk-enable-primary-paste, which GTK's text widgets follow too).
 func (s *surface) ReadPrimarySelection() string {
 	if s.area == 0 {
 		return ""
 	}
+	if settings := gtkSettingsGetDefault(); settings != 0 {
+		on := int32(1)
+		gObjectGetPtr(settings, cs("gtk-enable-primary-paste"), unsafe.Pointer(&on), 0)
+		if on == 0 {
+			return ""
+		}
+	}
+	clip() // binds the clipboard's functions
 	bindPrimaryClipboard()
 	if s.primaryOffer != 0 && gdkClipboardGetContent(s.primaryBoard) == s.primaryOffer {
 		return s.primaryText
