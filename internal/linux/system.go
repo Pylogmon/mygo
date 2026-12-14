@@ -210,7 +210,9 @@ func (FileManager) RevealItem(path string, done func(error)) {
 		name := takeStr(gDBusErrorGetRemoteError(gerr))
 		done(showItemsError(path, name, gErr(gerr), s.OpenPath))
 	})
-	gDBusConnectionCall(conn, cs(manager), cs(object), cs(manager), cs("ShowItems"), params, 0, 0, 3000, 0, cbAsyncReady, request)
+	// The default timeout (-1): a file manager started by D-Bus activation
+	// can take seconds to answer, and the main thread does not wait on it.
+	gDBusConnectionCall(conn, cs(manager), cs(object), cs(manager), cs("ShowItems"), params, 0, 0, -1, 0, cbAsyncReady, request)
 }
 
 // A desktop without FileManager1 can still open a folder. Do not hide
