@@ -52,9 +52,10 @@ func (b *Backend) Applications() ([]platform.Application, error) {
 func withCOM(fn func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if r, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded); !failed(r) {
-		defer procCoUninitialize.Call()
+	if r, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded); failed(r) {
+		return hresultError("CoInitializeEx", r)
 	}
+	defer procCoUninitialize.Call()
 	return fn()
 }
 

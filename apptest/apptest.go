@@ -61,9 +61,8 @@ var (
 	// created since Reset start.
 	windows     []*mygo.Window
 	windowsFrom int
-	// openedFrom and trashedFrom are where the URLs opened and the items
-	// trashed since Reset start.
-	openedFrom, trashedFrom int
+	// Where each list of shell requests since Reset starts.
+	openedFrom, revealedFrom, trashedFrom int
 )
 
 // Run runs the tests of m inside the app, on a fake desktop, and returns
@@ -144,7 +143,7 @@ func onMain(fn func()) {
 }
 
 // Reset forgets the dialogs shown, the answers no dialog used, the URLs
-// opened, the items trashed and the windows created, so that a test reads
+// opened, the items revealed or trashed and the windows created, so a test reads
 // only its own. Call it as a test starts. The notifications shown, the
 // badge and the windows themselves are the app's state, which it keeps.
 func Reset() {
@@ -155,6 +154,7 @@ func Reset() {
 	mu.Unlock()
 	onMain(func() {
 		openedFrom, trashedFrom = len(fake.OpenedExternal), len(fake.Trashed)
+		revealedFrom = len(fake.Revealed)
 	})
 }
 
@@ -366,6 +366,23 @@ func OpenedURLs() []string {
 	var out []string
 	onMain(func() { out = slices.Clone(fake.OpenedExternal[openedFrom:]) })
 	return out
+}
+
+// Revealed returns the paths the app asked the file manager to select
+// since Reset, in order. Shell.RevealItem passes absolute paths and
+// Shell.ShowItemInFolder passes its argument as given.
+func Revealed() []string {
+	backend()
+	var out []string
+	onMain(func() { out = slices.Clone(fake.Revealed[revealedFrom:]) })
+	return out
+}
+
+// FailReveals makes the file manager answer Shell.RevealItem with err.
+// Pass nil to let requests succeed again.
+func FailReveals(err error) {
+	backend()
+	onMain(func() { fake.RevealError = err })
 }
 
 // Trashed returns the paths the app moved to the trash with

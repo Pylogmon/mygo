@@ -268,6 +268,24 @@ mygo.Shell.PreviewItem(path)                   // Quick Look, as the space bar d
 mygo.Shell.Beep()
 ```
 
+Use `RevealItem` when you need to report an error selecting a file or
+directory in its parent folder. A relative path starts at the working
+directory. An empty path or a missing item fails before the request reaches
+the file manager.
+
+```go
+if err := mygo.Shell.RevealItem(path); err != nil {
+	log.Printf("Cannot show %q in its folder: %v", path, err)
+}
+```
+
+A nil error means the system accepted the request. Finder and Explorer
+may still be opening their windows. On Linux, if the desktop lacks
+`org.freedesktop.FileManager1.ShowItems`, opening the parent folder
+without a selection counts as success. A refusal from the file manager
+or a failure to open the folder returns an error. On phones and in
+browsers the error matches `errors.ErrUnsupported`.
+
 `TrashItem` fails and leaves the item where it is when it cannot go to
 the trash. On Windows that is an item too big for the recycle bin, or on
 a drive without one, as network shares and many removable drives are,
@@ -923,6 +941,10 @@ func TestArchive(t *testing.T) {
   does and returns once the app's `OnClick` and `App.OnNotificationClick`
   listeners ran, and an ID the app did not show is one of an earlier run.
   `FailNotifications(mygo.ErrNotificationsDenied)` has them refused.
+- **File manager.** `Revealed` records requests from `Shell.RevealItem`
+  (absolute paths) and `Shell.ShowItemInFolder` (paths as given).
+  `FailReveals(err)` makes `RevealItem` report an error until
+  `FailReveals(nil)` restores normal replies.
 - **The rest.** `Badge` is the text `App.SetBadgeCount` and
   `App.Dock.SetBadge` put on the icon, `OpenedURLs` the URLs of
   `Shell.OpenExternal`, `Trashed` the paths of `Shell.TrashItem`, which
@@ -930,7 +952,7 @@ func TestArchive(t *testing.T) {
   ones too.
 
 The tests share the app, as they share a process: `Reset` forgets the
-dialogs, the answers left, the URLs, the trashed paths and the windows,
+dialogs, the answers left, the URLs, the revealed and trashed paths and the windows,
 so that a test reads only its own. The app's state stays: its windows, its
 notifications and its badge. The app keeps running when its last window
 closes, as one with an `App.OnWindowAllClosed` listener does; a test that
