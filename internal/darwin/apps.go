@@ -3,9 +3,11 @@
 package darwin
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -92,3 +94,29 @@ func (b *Backend) Applications() ([]platform.Application, error) {
 
 // OpenApplication starts an app, or brings it to the front.
 func (s shell) OpenApplication(path string) error { return s.OpenPath(path) }
+
+// LaunchExecutable runs the bundle's executable directly. NSWorkspace
+// can request a new instance, but it has no working directory option and
+// may add environment variables or ignore arguments from a sandbox.
+func LaunchExecutable(path string, options platform.LaunchOptions) error {
+	if strings.EqualFold(filepath.Ext(filepath.Clean(path)), ".app") {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			withPool(func() {
+				bundle := send(class("NSBundle"), "bundleWithPath:", uintptr(nsString(abs)))
+				path = goString(send(bundle, "executablePath"))
+			})
+			if path == "" {
+				return fmt.Errorf("mygo: no executable in %q", abs)
+			}
+		}
+	}
+	return options.Start(path, &syscall.SysProcAttr{Setsid: true}, nil)
+}
