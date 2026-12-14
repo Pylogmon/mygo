@@ -31,4 +31,6 @@ func linkTrays() { linux.LinkTrays() }
 
 var openProxyStore = linux.NewProxyDataStore
 
+var launchExecutable = linux.LaunchExecutable
+
 func supportsSessionProxy() bool { return true }

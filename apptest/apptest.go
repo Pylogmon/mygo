@@ -61,8 +61,8 @@ var (
 	// created since Reset start.
 	windows     []*mygo.Window
 	windowsFrom int
-	// Where each list of shell requests since Reset starts.
-	openedFrom, revealedFrom, trashedFrom int
+	// Where Shell's requests since Reset start.
+	openedFrom, revealedFrom, trashedFrom, launchedFrom int
 )
 
 // Run runs the tests of m inside the app, on a fake desktop, and returns
@@ -142,10 +142,10 @@ func onMain(fn func()) {
 	}
 }
 
-// Reset forgets the dialogs shown, the answers no dialog used, the URLs
-// opened, the items revealed or trashed and the windows created, so a test reads
-// only its own. Call it as a test starts. The notifications shown, the
-// badge and the windows themselves are the app's state, which it keeps.
+// Reset forgets the dialogs shown, the answers no dialog used, the shell
+// requests and the windows created, so that a test reads only its own.
+// Call it as a test starts. The notifications shown, the badge and the
+// windows themselves are the app's state, which it keeps.
 func Reset() {
 	backend()
 	mu.Lock()
@@ -155,6 +155,7 @@ func Reset() {
 	onMain(func() {
 		openedFrom, trashedFrom = len(fake.OpenedExternal), len(fake.Trashed)
 		revealedFrom = len(fake.Revealed)
+		launchedFrom = len(fake.Launches)
 	})
 }
 
@@ -383,6 +384,29 @@ func Revealed() []string {
 func FailReveals(err error) {
 	backend()
 	onMain(func() { fake.RevealError = err })
+}
+
+// Launch is a request to start an application. NewProcess is true when
+// Shell must start a process even if the app is already running.
+type Launch struct {
+	Path       string
+	Options    mygo.LaunchOptions
+	NewProcess bool
+}
+
+// Launches returns the requests to Shell.LaunchApp, LaunchAppWithOptions
+// and LaunchExecutable since Reset, in order. No process is started.
+func Launches() []Launch {
+	var out []Launch
+	onMain(func() {
+		for _, l := range fake.Launches[launchedFrom:] {
+			opts := mygo.LaunchOptions(l.Options)
+			opts.Args = slices.Clone(opts.Args)
+			opts.Env = slices.Clone(opts.Env)
+			out = append(out, Launch{Path: l.Path, Options: opts, NewProcess: l.NewProcess})
+		}
+	})
+	return out
 }
 
 // Trashed returns the paths the app moved to the trash with
