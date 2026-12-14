@@ -17,7 +17,8 @@ import (
 )
 
 // Exercise the native launcher behind the fake desktop with this same
-// test binary. On macOS also put it in a bundle with a different name.
+// test binary. On macOS also put it in a bundle with a different name,
+// which LaunchServices starts in /, with Env added to the environment.
 func TestLaunchExecutable(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -46,7 +47,8 @@ func TestLaunchExecutable(t *testing.T) {
 				t.Chdir(filepath.Dir(exe))
 				path = filepath.Base(exe)
 			}
-			if runtime.GOOS == "darwin" && tc.name == "replace" {
+			bundle := runtime.GOOS == "darwin" && tc.name == "replace"
+			if bundle {
 				onMain(func() { newBackend() }) // load Foundation for NSBundle
 				path = filepath.Join(dir, "My App.app")
 				macOS := filepath.Join(path, "Contents", "MacOS")
@@ -63,11 +65,27 @@ func TestLaunchExecutable(t *testing.T) {
 			}
 			report := filepath.Join(dir, "report")
 			opts := platform.LaunchOptions{Args: append([]string{"--mygo-launch-helper", report}, args...), Env: tc.env, Dir: dir}
+			if bundle {
+				if err := onMainValue(func() error { return launchExecutable(path, opts) }); !errors.Is(err, errors.ErrUnsupported) {
+					t.Fatalf("bundle with a working directory: %v", err)
+				}
+				opts.Dir = ""
+			}
+			ready := func() {
+				if err := os.WriteFile(report+".ready", nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if bundle {
+				// LaunchServices returns once the app has checked in, which
+				// the helper never does: let it report right away.
+				ready()
+			}
 			if err := onMainValue(func() error { return launchExecutable(path, opts) }); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(report+".ready", nil, 0o600); err != nil {
-				t.Fatal(err)
+			if !bundle {
+				ready()
 			}
 			wait.Until(t, "the child to report", func() bool { _, err := os.Stat(report); return err == nil })
 			data, err := os.ReadFile(report)
@@ -78,12 +96,22 @@ func TestLaunchExecutable(t *testing.T) {
 			if err := json.Unmarshal(data, &got); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(got.Args, args) || got.Parent != tc.parent || got.Child != tc.child {
+			parent := tc.parent
+			if bundle {
+				parent = "inherited"
+			}
+			if !slices.Equal(got.Args, args) || got.Parent != parent || got.Child != tc.child {
 				t.Errorf("child got args %q, parent %q, child %q", got.Args, got.Parent, got.Child)
 			}
 			want, err := os.Stat(dir)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if bundle {
+				want, err = os.Stat("/")
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			if cwd, err := os.Stat(got.Dir); err != nil || !os.SameFile(cwd, want) {
 				t.Errorf("child in %q, want %q", got.Dir, dir)
