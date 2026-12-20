@@ -634,8 +634,7 @@ func (f *flow) buildCard(effect objc.ID) {
 	color := func(name string) objc.ID { return class("NSColor").Send(sel(name)) }
 	// The card: a box, the app's icon and name, a hint, and over them the
 	// view the drag starts from, which gets every click on the card.
-	cardBox := newBox(color("controlBackgroundColor"), 10)
-	cardBox.Send(sel("setAlphaValue:"), 0.65)
+	cardBox := newBox(color("controlBackgroundColor").Send(sel("colorWithAlphaComponent:"), 0.65), 10)
 	effect.Send(sel("addSubview:"), cardBox)
 	cardBox.Send(sel("release"))
 	v.cardBox = cardBox

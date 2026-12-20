@@ -59,8 +59,9 @@ func (f *flow) buildSteps(effect objc.ID) {
 	v.separator = box(effect, 0)
 	v.separator.Send(sel("setFillColor:"), class("NSColor").Send(sel("separatorColor")))
 	v.highlight = box(v.body, 10)
-	v.highlight.Send(sel("setFillColor:"), class("NSColor").Send(sel("controlAccentColor")))
-	v.highlight.Send(sel("setAlphaValue:"), 0.16)
+	// Tint the fill, not the view: a translucent view inside the panel's
+	// visual effect view doesn't draw on every macOS 27 release.
+	v.highlight.Send(sel("setFillColor:"), class("NSColor").Send(sel("controlAccentColor")).Send(sel("colorWithAlphaComponent:"), 0.16))
 	// Allocate the longest sequence once. The picker can replace a menu
 	// item with two rows, or skip the authentication row.
 	longest := progress{picker: true, auth: true}
