@@ -47,7 +47,7 @@ if err == nil && st != permissionflow.Granted {
 ```
 
 ```go
-st, err := permissionflow.Request(ctx, permissionflow.FullDiskAccess) // the prompt, before Android 11
+st, err := permissionflow.Request(ctx, permissionflow.FullDiskAccess) // Android 11 之前显示提示
 if err == nil && st != permissionflow.Granted {
 	st, err = permissionflow.Guide(ctx, permissionflow.FullDiskAccess, permissionflow.GuideOptions{})
 }
