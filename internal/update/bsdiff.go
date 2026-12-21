@@ -41,13 +41,14 @@ var NewFlateWriter = func(w io.Writer, level int) (FlateWriter, error) {
 }
 
 const (
-	diffKeyBytes  = 8
-	diffHashMul   = 0x9e3779b97f4a7c15
-	diffMaxChain  = 8
-	diffGoodMatch = 512
-	diffLevel     = 8
-	extraLevel    = 8
-	probeFlateLvl = 3
+	diffKeyBytes      = 8
+	diffHashMul       = 0x9e3779b97f4a7c15
+	diffMaxChain      = 16
+	diffGoodMatch     = 2048
+	diffSkipThreshold = 512
+	diffLevel         = 8
+	extraLevel        = 8
+	probeFlateLvl     = 3
 )
 
 var (
@@ -94,7 +95,7 @@ func getInt32Slice(n int, zero bool) []int32 {
 }
 
 func putInt32Slice(s []int32) {
-	if cap(s) > 0 && cap(s) <= 8<<20 {
+	if cap(s) > 0 && cap(s) <= 16<<20 {
 		int32Pool.Put(&s)
 	}
 }
@@ -121,11 +122,11 @@ func buildHashIndex(old []byte) hashIndex {
 	switch {
 	case n <= 128<<10:
 		stride = 1
-	case n <= 512<<10:
+	case n <= 1<<20:
 		stride = 2
-	case n <= 2<<20:
+	case n <= 8<<20:
 		stride = 4
-	case n <= 4<<20:
+	case n <= 96<<20:
 		stride = 8
 	default:
 		stride = 16
@@ -309,12 +310,12 @@ func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 				oldScore--
 			}
 			misses++
-			if misses <= 64 || stride <= 1 {
+			if misses <= diffSkipThreshold || stride <= 1 {
 				scan++
 			} else {
 				// Use an odd step (< stride) so gcd(step, stride) == 1:
 				// guaranteed to visit every alignment mod stride without phase lock.
-				step := min(1+(misses>>4), stride-1) | 1
+				step := min(1+((misses-diffSkipThreshold)>>4), stride-1) | 1
 				end := min(scan+step, len(subNew))
 				for scan++; scan < end; scan++ {
 					if oPos := scan + lastOffset; oPos >= 0 && oPos < len(old) && old[oPos] == subNew[scan] {
@@ -543,7 +544,7 @@ func Diff(old, new []byte) []byte {
 		wg.Go(func() {
 			ctrlC = deflateChunk(ctrlRaw, extraLevel, true)
 		})
-		extraC = deflateChunk(extraRaw, extraLevel, true)
+		extraC = deflateParallel(extraRaw, extraLevel, 4)
 		wg.Wait()
 	} else {
 		ctrlC = deflateChunk(ctrlRaw, extraLevel, true)
@@ -593,29 +594,36 @@ func deflateChunk(b []byte, level int, final bool) []byte {
 	return buf.Bytes()
 }
 
-// deflate compresses b, using parallel DEFLATE blocks for large inputs.
-func deflate(b []byte) []byte {
-	workers := runtime.GOMAXPROCS(0)
+// deflateParallel compresses b at level using up to maxChunks independent
+// RFC 1951 DEFLATE blocks flushed on byte boundaries when b is large.
+func deflateParallel(b []byte, level, maxChunks int) []byte {
+	workers := min(maxChunks, runtime.GOMAXPROCS(0))
 	if len(b) < 256<<10 || workers <= 1 {
-		return deflateChunk(b, flate.BestCompression, true)
+		return deflateChunk(b, level, true)
 	}
 	numChunks := min(workers, max(2, len(b)/(256<<10)))
 	chunkSize := (len(b) + numChunks - 1) / numChunks
 	actual := (len(b) + chunkSize - 1) / chunkSize
 	parts := make([][]byte, actual)
 	var wg sync.WaitGroup
-	wg.Add(actual)
 	for i := range actual {
 		s := i * chunkSize
 		e := min(s+chunkSize, len(b))
 		last := i == actual-1
-		go func(idx, start, end int, isLast bool) {
-			defer wg.Done()
-			parts[idx] = deflateChunk(b[start:end], diffLevel, isLast)
-		}(i, s, e, last)
+		wg.Go(func() {
+			parts[i] = deflateChunk(b[s:e], level, last)
+		})
 	}
 	wg.Wait()
 	return bytes.Join(parts, nil)
+}
+
+// deflate compresses b, using parallel DEFLATE blocks for large inputs.
+func deflate(b []byte) []byte {
+	if len(b) < 256<<10 || runtime.GOMAXPROCS(0) <= 1 {
+		return deflateChunk(b, flate.BestCompression, true)
+	}
+	return deflateParallel(b, diffLevel, runtime.GOMAXPROCS(0))
 }
 
 var errDeflateLimit = errors.New("deflate limit reached")
