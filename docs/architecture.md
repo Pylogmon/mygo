@@ -2643,13 +2643,15 @@ as in Tauri:
   bundles are stapled, but the bundle a user copied from a disk image of
   an older mygo is not, as `buildDMG` stapled the app after copying it
   into the image.
-  Patches are bsdiff's
-  (`bsdiff.go`, with a hash index of the 8 bytes at every position of the
-  old file, matching chunks of the new one in parallel; `mygo build` reads
-  the new app once, unpacks earlier archives in memory and makes its
-  deltas at once), their
-  three streams compressed apart so that they are read from the delta
-  file in place. `Update.Install` takes the delta whose `from` is the
+  `mygo build` reads the new app once and makes up to three deltas at
+  a time. It downloads each archive into the staging directory, checks
+  its size and signature, then reads the old files from the tar stream.
+  The deltas share the new files' compressed bytes. Compression stops
+  when a patch wins and resumes if another delta needs more of the file.
+  Patches follow bsdiff (`bsdiff.go`). A hash index of the 8 bytes at
+  every position of the old file lets chunks of the new one match in
+  parallel. The three streams are compressed apart so they can be read
+  from the delta file in place. `Update.Install` takes the delta whose `from` is the
   running version, makes the new app next to the old one through
   `os.Root`s, and fails on any file that does not match, then downloads
   the archive; the delta also names the versions it updates and makes.
