@@ -9,26 +9,51 @@ import (
 	"time"
 )
 
-func TestSuffixArray(t *testing.T) {
+func TestDiffParallelChunks(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	inputs := [][]byte{nil, []byte("a"), []byte("banana"), bytes.Repeat([]byte{0}, 1000), bytes.Repeat([]byte("abcab"), 300)}
-	for range 50 {
-		b := make([]byte, r.IntN(3000))
-		alphabet := 1 + r.IntN(256)
-		for i := range b {
-			b[i] = byte(r.IntN(alphabet))
-		}
-		inputs = append(inputs, b)
+	// Large enough (>512 KiB) to exercise parallel chunking and chunk-boundary stitching.
+	const n = 1500 << 10
+	old := make([]byte, n)
+	for i := range old {
+		old[i] = byte(r.Uint32())
 	}
-	for _, b := range inputs {
-		want := make([]int32, len(b)+1)
-		for i := range want {
-			want[i] = int32(i)
-		}
-		slices.SortFunc(want, func(x, y int32) int { return bytes.Compare(b[x:], b[y:]) })
-		if got := suffixArray(b); !slices.Equal(got, want) {
-			t.Fatalf("suffix array of %q:\n got %v\nwant %v", b, got, want)
-		}
+	newB := slices.Clone(old)
+	for range 2000 {
+		newB[r.IntN(len(newB))] += byte(1 + r.IntN(7))
+	}
+	// Move sections across chunk boundaries and insert new bytes.
+	ins := make([]byte, 8192)
+	for i := range ins {
+		ins[i] = byte(r.Uint32())
+	}
+	newB = slices.Concat(newB[600<<10:900<<10], ins, newB[:600<<10], newB[910<<10:])
+	patch := Diff(old, newB)
+	var out bytes.Buffer
+	if err := Patch(&out, int64(len(newB)), bytes.NewReader(old), int64(len(old)), bytes.NewReader(patch), int64(len(patch))); err != nil {
+		t.Fatalf("Patch failed: %v", err)
+	}
+	if !bytes.Equal(out.Bytes(), newB) {
+		t.Fatalf("patching made %d bytes that differ from new %d", out.Len(), len(newB))
+	}
+	if len(patch) > len(newB)/10 {
+		t.Errorf("parallel patch took %d bytes for %d", len(patch), len(newB))
+	}
+}
+
+func TestDeflateLimit(t *testing.T) {
+	// Highly compressible input beats a generous limit.
+	zeros := make([]byte, 256<<10)
+	if got, ok := deflateLimit(zeros, 4096); !ok || len(got) >= 4096 {
+		t.Fatalf("deflateLimit(zeros, 4096) = (%d bytes, %v), want smaller", len(got), ok)
+	}
+	// Incompressible input aborts early when limit is small.
+	r := rand.New(rand.NewPCG(9, 10))
+	incomp := make([]byte, 512<<10)
+	for i := range incomp {
+		incomp[i] = byte(r.Uint32())
+	}
+	if _, ok := deflateLimit(incomp, 64<<10); ok {
+		t.Fatal("deflateLimit accepted incompressible data under small limit")
 	}
 }
 
