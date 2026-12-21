@@ -2644,9 +2644,10 @@ as in Tauri:
   an older mygo is not, as `buildDMG` stapled the app after copying it
   into the image.
   Patches are bsdiff's
-  (`bsdiff.go`, using an adaptive-stride hash index and parallel chunked
-  matching/compression; `mygo build` preloads the new tree once, streams
-  earlier archives in memory, and builds deltas concurrently), their
+  (`bsdiff.go`, with a hash index of the 8 bytes at every position of the
+  old file, matching chunks of the new one in parallel; `mygo build` reads
+  the new app once, unpacks earlier archives in memory and makes its
+  deltas at once), their
   three streams compressed apart so that they are read from the delta
   file in place. `Update.Install` takes the delta whose `from` is the
   running version, makes the new app next to the old one through

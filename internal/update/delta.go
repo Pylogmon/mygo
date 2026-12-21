@@ -74,7 +74,7 @@ type deltaEntry struct {
 func (e *deltaEntry) isFile() bool { return !e.Dir && e.Link == "" }
 
 // maxDiff is the size of the largest files that deltas patch: making the
-// patch takes memory proportional to the file's size. Larger files that
+// patch takes about fifteen times as much memory. Larger files that
 // changed are included whole.
 const maxDiff = 256 << 20
 

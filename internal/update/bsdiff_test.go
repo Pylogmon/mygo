@@ -40,6 +40,35 @@ func TestDiffParallelChunks(t *testing.T) {
 	}
 }
 
+// TestDiffShortMatches checks that Diff finds short matches anywhere in a
+// large old file: an executable's patch saves most through them, and an
+// index of every few bytes of old, which misses them, made deltas a third
+// larger.
+func TestDiffShortMatches(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	old := make([]byte, 6<<20)
+	for i := range old {
+		old[i] = byte(r.Uint32())
+	}
+	var newB []byte
+	for len(newB) < 512<<10 {
+		at := r.IntN(len(old) - 14)
+		newB = append(newB, old[at:at+14]...)
+		newB = append(newB, byte(r.Uint32()))
+	}
+	patch := Diff(old, newB)
+	var out bytes.Buffer
+	if err := Patch(&out, int64(len(newB)), bytes.NewReader(old), int64(len(old)), bytes.NewReader(patch), int64(len(patch))); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), newB) {
+		t.Fatal("patching made another file")
+	}
+	if len(patch) > len(newB)*3/4 {
+		t.Errorf("the patch of %d bytes of 14-byte matches took %d bytes", len(newB), len(patch))
+	}
+}
+
 func TestDeflateLimit(t *testing.T) {
 	// Highly compressible input beats a generous limit.
 	zeros := make([]byte, 256<<10)

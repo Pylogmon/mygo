@@ -43,14 +43,20 @@ var NewFlateWriter = func(w io.Writer, level int) (FlateWriter, error) {
 const (
 	diffKeyBytes  = 8
 	diffHashMul   = 0x9e3779b97f4a7c15
-	diffMaxChain  = 8
+	diffMaxChain  = 32
 	diffGoodMatch = 512
-	diffLevel     = 8
-	extraLevel    = 8
+	diffLevel     = flate.BestCompression
+	extraLevel    = flate.BestCompression
 	probeFlateLvl = 3
 )
 
+// bigDiff is the size of the old files whose patches are made one at a
+// time: the index of old takes up to twelve bytes a byte of it, so that
+// the deltas mygo build makes at once could otherwise take gigabytes.
+const bigDiff = 64 << 20
+
 var (
+	bigDiffs   sync.Mutex
 	zeroChunk  [32 << 10]byte
 	diffSem    = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
 	flatePools [10]sync.Pool
@@ -105,37 +111,23 @@ type diffBlock struct {
 }
 
 type hashIndex struct {
-	old    []byte
-	head   []int32
-	prev   []int32
-	stride int
-	shift  uint
+	old   []byte
+	head  []int32
+	prev  []int32
+	shift uint
 }
 
 func buildHashIndex(old []byte) hashIndex {
 	n := len(old)
 	if n < diffKeyBytes {
-		return hashIndex{old: old, stride: 1}
+		return hashIndex{old: old}
 	}
-	var stride int
-	switch {
-	case n <= 128<<10:
-		stride = 1
-	case n <= 512<<10:
-		stride = 2
-	case n <= 2<<20:
-		stride = 4
-	case n <= 4<<20:
-		stride = 8
-	default:
-		stride = 16
-	}
-	nSlots := (n-diffKeyBytes)/stride + 1
+	// Every position of old is indexed: indexing every few bytes only, as
+	// a faster index would, misses the short matches that make most of
+	// what an executable's patch saves, making deltas a third larger.
+	nSlots := n - diffKeyBytes + 1
 	tableSize := 1024
 	for tableSize < nSlots {
-		tableSize <<= 1
-	}
-	if tableSize < nSlots+(nSlots>>2) {
 		tableSize <<= 1
 	}
 	shift := uint(64 - bits.TrailingZeros(uint(tableSize)))
@@ -144,8 +136,7 @@ func buildHashIndex(old []byte) hashIndex {
 	var prevV uint64
 	hasPrev := false
 	for idx := range nSlots {
-		pos := idx * stride
-		v := binary.LittleEndian.Uint64(old[pos:])
+		v := binary.LittleEndian.Uint64(old[idx:])
 		if hasPrev && v == prevV {
 			// Skip consecutive identical 8-byte words (zero padding, NOP sleds)
 			// so repetitive regions do not flood hash chains.
@@ -157,11 +148,10 @@ func buildHashIndex(old []byte) hashIndex {
 		head[h] = int32(idx + 1)
 	}
 	return hashIndex{
-		old:    old,
-		head:   head,
-		prev:   prev,
-		stride: stride,
-		shift:  shift,
+		old:   old,
+		head:  head,
+		prev:  prev,
+		shift: shift,
 	}
 }
 
@@ -179,11 +169,9 @@ func (idx *hashIndex) search(b []byte, hint int) (bestLen, bestPos int) {
 	v := binary.LittleEndian.Uint64(b)
 	h := (v * diffHashMul) >> idx.shift
 	cur := idx.head[h]
-	stride := idx.stride
 	for steps := 0; cur != 0 && steps < diffMaxChain; steps++ {
-		slot := int(cur - 1)
-		pos := slot * stride
-		cur = idx.prev[slot]
+		pos := int(cur - 1)
+		cur = idx.prev[pos]
 		if binary.LittleEndian.Uint64(old[pos:]) != v {
 			continue
 		}
@@ -242,7 +230,6 @@ func writeDiffBytes(w io.Writer, scratch, srcN, srcO []byte) {
 
 func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 	old := idx.old
-	stride := idx.stride
 	blocks := make([]diffBlock, 0, max(16, len(subNew)>>14))
 	extra := make([]byte, 0, min(len(subNew)>>4, 256<<10))
 
@@ -269,7 +256,6 @@ func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 		oldScore := 0
 		scan += length
 		scsc := scan
-		misses := 0
 		for scan < len(subNew) {
 			if oPos := scan + lastOffset; oPos >= 0 && oPos+8 <= len(old) && scan+8 <= len(subNew) {
 				if binary.LittleEndian.Uint64(old[oPos:]) == binary.LittleEndian.Uint64(subNew[scan:]) {
@@ -278,7 +264,6 @@ func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 						length, pos = m, oPos
 						scsc = scan + m
 						oldScore = m
-						misses = 0
 						break
 					}
 				} else if oPos+16 <= len(old) && scan+16 <= len(subNew) &&
@@ -291,7 +276,6 @@ func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 						length, pos = m, oPos+8
 						scsc = scan + m
 						oldScore = m
-						misses = 0
 						break
 					}
 				}
@@ -308,24 +292,7 @@ func diffChunk(idx *hashIndex, subNew []byte, isLast bool) diffChunkResult {
 			if oPos := scan + lastOffset; oPos >= 0 && oPos < len(old) && old[oPos] == subNew[scan] {
 				oldScore--
 			}
-			misses++
-			if misses <= 64 || stride <= 1 {
-				scan++
-			} else {
-				// Use an odd step (< stride) so gcd(step, stride) == 1:
-				// guaranteed to visit every alignment mod stride without phase lock.
-				step := min(1+(misses>>4), stride-1) | 1
-				end := min(scan+step, len(subNew))
-				for scan++; scan < end; scan++ {
-					if oPos := scan + lastOffset; oPos >= 0 && oPos < len(old) && old[oPos] == subNew[scan] {
-						oldScore--
-					}
-				}
-				if scsc < scan {
-					scsc = scan
-					oldScore = 0
-				}
-			}
+			scan++
 		}
 		if length == oldScore && scan != len(subNew) {
 			continue
@@ -460,6 +427,10 @@ func Diff(old, new []byte) []byte {
 		return bytes.Join([][]byte{patch, empty, empty, empty}, nil)
 	}
 
+	if len(old) > bigDiff {
+		bigDiffs.Lock()
+		defer bigDiffs.Unlock()
+	}
 	idx := buildHashIndex(old)
 	defer idx.release()
 
@@ -611,7 +582,7 @@ func deflate(b []byte) []byte {
 		last := i == actual-1
 		go func(idx, start, end int, isLast bool) {
 			defer wg.Done()
-			parts[idx] = deflateChunk(b[start:end], diffLevel, isLast)
+			parts[idx] = deflateChunk(b[start:end], flate.BestCompression, isLast)
 		}(i, s, e, last)
 	}
 	wg.Wait()
@@ -634,7 +605,9 @@ func (l *limitBufWriter) Write(p []byte) (int, error) {
 
 // deflateLimit compresses b and returns the compressed bytes and true if
 // the result is strictly smaller than limit bytes. Otherwise it stops as
-// soon as output reaches limit and returns nil, false.
+// soon as output reaches limit and returns nil, false. A large b is tried
+// at a fast level, then compressed at the best one when it wins: the
+// delta carries the file whole then, and its size is what users download.
 func deflateLimit(b []byte, limit int) ([]byte, bool) {
 	if limit <= 0 {
 		return deflate(b), true
@@ -655,6 +628,11 @@ func deflateLimit(b []byte, limit int) ([]byte, bool) {
 	}
 	if err := w.Close(); err != nil {
 		return nil, false
+	}
+	if level != flate.BestCompression {
+		if best := deflate(b); len(best) < lw.buf.Len() {
+			return best, true
+		}
 	}
 	return lw.buf.Bytes(), true
 }
