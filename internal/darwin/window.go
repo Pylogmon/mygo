@@ -3291,7 +3291,14 @@ func registerWindowClasses() {
 			// capture, and the window's appearance.
 			method("observeValueForKeyPath:ofObject:change:context:", func(self id, _ objc.SEL, keyPath, object, change id, ctx uintptr) {
 				key := goString(keyPath)
+				// Keep self and object alive across the async handoff so a
+				// freed delegate or download cannot have its address reused
+				// before the main thread looks it up.
+				retain(self)
+				retain(object)
 				b().runOnMain(func() {
+					defer release(object)
+					defer release(self)
 					w := b().windowFor(self)
 					if w == nil {
 						return
