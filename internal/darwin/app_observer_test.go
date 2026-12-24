@@ -19,17 +19,6 @@ import (
 
 const observerMainHelperEnv = "MYGO_TEST_DARWIN_OBSERVER_MAIN"
 
-func TestMain(m *testing.M) {
-	if os.Getenv(observerMainHelperEnv) == "1" {
-		if err := runObserverMainThreadHelper(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
-
 type observerTestAppHandler struct {
 	platform.AppHandler
 	onCall   func(string)
