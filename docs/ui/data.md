@@ -65,6 +65,9 @@ A `*ui.Async[T]` is read like a memo:
   a first value.
 - `Peek() T` reads the value as it stands without subscribing: the zero
   value before the first, the last one while a fetch failed.
+- `Err() error` reads, tracked, the error the last fetch failed with, nil
+  when none. It never fails what reads it, so a banner outside the
+  `Errored` can show it.
 
 Read outside any binding, as in an event handler, `Get` gives what `Peek`
 does.
@@ -97,6 +100,13 @@ as a Reload button's:
 ```go
 ui.Button("Reload").OnClick(func() { ui.Refresh(user) })
 ```
+
+`Refresh` cancels the fetch in flight. For requests that come in bursts,
+as a file watcher's, `ui.RefreshCoalesced(a)` lets the fetch in flight land
+and then fetches once more, however many requests came meanwhile: with
+`Refresh`, requests coming faster than a slow fetch would never let one
+land. A watcher's goroutine posts it, as any change of the state, with
+`c.Post(func() { ui.RefreshCoalesced(listing) })`.
 
 ### Non-comparable keys and one-shot fetches
 
@@ -144,6 +154,21 @@ responsible for discarding superseded results.
 true until `Resolve` or `Reject`. Before the first value or after an error,
 readers wait instead. `ui.Refresh(name)` and `Errored`'s reset both call
 the function set with `OnRetry`.
+
+`source.Stale(err)` reports a failure while readers keep the value they
+have, as a list that stays on screen while a refresh fails: no `Errored`
+shows, and `Err` returns `err` until a value lands. Before a first value
+there is nothing to keep, and `Stale` is `Reject`.
+
+```go
+ui.OnCleanup(cache.Subscribe(id, source.Resolve, source.Stale))
+ui.Text(func() string {
+	if err := name.Err(); err != nil {
+		return "Couldn't refresh: " + err.Error()
+	}
+	return ""
+})
+```
 
 ## Loading
 
@@ -366,7 +391,9 @@ func (t Toast) Equal(o Toast) bool {
 ```
 
 The method is `func (T) Equal(T) bool` (or on `*T`), for a `T` that is not
-a pointer: a store of a pointer compares as before. What `Equal` ignores
+a pointer: a store of a pointer compares as before. `For`, `List`,
+`Table`, `Tree` and `GridView` use the same method to tell whether an
+item changed under its key. What `Equal` ignores
 still reaches the store: a row's store gives the item as it is now, its
 new funcs included, but wakes nothing for them. `Equal` compares the value
 with a shallow copy of the value last told, which shares its slices and
